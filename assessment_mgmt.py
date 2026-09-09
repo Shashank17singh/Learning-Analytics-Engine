@@ -6,9 +6,9 @@ import os
 def loadQuestions(conn):
     """Load questions from a CSV file using Python's standard csv module."""
     cur = conn.cursor()
-    filename = input("Enter CSV file path [default: quiz.csv]: ").strip()
+    filename = input("Enter CSV file path [default: assessment_engine.csv]: ").strip()
     if not filename:
-        filename = "quiz.csv"
+        filename = "assessment_engine.csv"
 
     # If file not found in current directory, check in the script's directory
     if not os.path.exists(filename):
@@ -96,7 +96,7 @@ def loadQuestions(conn):
             )
 
     except Exception as e:
-        logging.getLogger(__name__).debug("Quizmgmt operation failed", exc_info=True)
+        logging.getLogger(__name__).debug("Assessment mgmt operation failed", exc_info=True)
         print(f"[!] Error loading CSV file: {e}")
     finally:
         cur.close()
