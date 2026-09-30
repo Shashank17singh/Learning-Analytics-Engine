@@ -3,6 +3,7 @@ import logging
 import os
 
 import google.generativeai as genai
+import streamlit as st
 from groq import Groq
 
 
@@ -50,7 +51,12 @@ def generate_groq_questions(topic: str, count: int = 5) -> list:
         return []
 
 def generate_gemini_questions(topic: str, count: int = 5) -> list:
-    api_key = os.getenv("GEMINI_API_KEY")
+    try:
+        api_key = st.secrets.get("GEMINI_API_KEY", os.getenv("GEMINI_API_KEY"))
+    except Exception:
+        logging.getLogger(__name__).debug("Llm utils operation failed", exc_info=True)
+        api_key = os.getenv("GEMINI_API_KEY")
+        
     if not api_key:
         return []
     
