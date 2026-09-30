@@ -28,7 +28,7 @@ files = [
 for f in files:
     p = pathlib.Path(f)
     content = p.read_text(encoding="utf-8")
-    
+
     start = content.find("/* Fix tab text clipping completely */")
     if start != -1:
         end = content.find("</style>", start)
