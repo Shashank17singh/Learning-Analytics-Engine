@@ -20,7 +20,6 @@ import extra_streamlit_components as stx
 import streamlit as st
 
 
-@st.cache_resource
 def get_cookie_manager():
     return stx.CookieManager(key="auth_cookie_manager")
 
