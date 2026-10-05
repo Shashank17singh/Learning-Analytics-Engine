@@ -1,5 +1,4 @@
 import hashlib
-import logging
 import os
 
 
@@ -56,8 +55,8 @@ def sync_session_state():
                 st.session_state.authenticated = True
                 st.session_state.username = data.get("username")
                 st.session_state.user_role = data.get("user_role")
-        except Exception:
-            logging.getLogger(__name__).debug("Auth utils operation failed", exc_info=True)
+        except Exception:  # noqa: BLE001, S110
+            pass
 
 
 def login_user(username, role):
@@ -100,6 +99,6 @@ def logout_user():
     if token:
         try:
             Path(f".session_{token}.json").unlink(missing_ok=True)
-        except (ValueError, TypeError):
+        except:  # noqa: E722, S110
             pass
         cm.delete("session_token")

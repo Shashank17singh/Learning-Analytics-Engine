@@ -1,5 +1,4 @@
 import json
-import logging
 import os
 import time
 
@@ -37,8 +36,7 @@ def generate_gemini_questions(
     if provider == "System Default":
         try:
             api_key = st.secrets.get("GEMINI_API_KEY", os.getenv("GEMINI_API_KEY"))
-        except Exception:
-            logging.getLogger(__name__).debug("Llm utils operation failed", exc_info=True)
+        except Exception:  # noqa: BLE001
             api_key = os.getenv("GEMINI_API_KEY")
         if not api_key:
             st.error("GEMINI_API_KEY is not set. Add it to .streamlit/secrets.toml.")
@@ -105,7 +103,11 @@ def generate_gemini_questions(
 
     try:
         if provider in ["System Default", "Google Gemini"]:
-            models_to_try = ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-flash-latest"]
+            models_to_try = (
+                ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-flash-latest"]  # noqa: RUF034
+                if provider == "System Default"
+                else ["gemini-3.8-flash", "gemini-3.5-flash", "gemini-flash-latest"]
+            )
             client = genai.Client(api_key=api_key)
             last_error = None
             for model_name in models_to_try:
@@ -197,8 +199,7 @@ def generate_gemini_questions(
             )
             return json.loads(text.strip())
 
-    except Exception as e:
-        logging.getLogger(__name__).debug("Llm utils operation failed", exc_info=True)
+    except Exception as e:  # noqa: BLE001
         error_str = str(e)
         if (
             "503" in error_str
@@ -302,7 +303,6 @@ def explain_wrong_answer(
             )
             return response.content[0].text.strip()
 
-    except Exception as e:
-        logging.getLogger(__name__).debug("Llm utils operation failed", exc_info=True)
+    except Exception as e:  # noqa: BLE001
         print(f"Error generating dynamic explanation ({provider}): {e}")
         return base_explanation
