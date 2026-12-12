@@ -52,9 +52,7 @@ if not st.session_state.authenticated:
             unsafe_allow_html=True,
         )
 
-        auth_tab1, auth_tab2 = st.tabs(
-            ["Sign In", "Create Student Account"]
-        )
+        auth_tab1, auth_tab2 = st.tabs(["Sign In", "Create Student Account"])
 
         with auth_tab1:
             st.markdown(
