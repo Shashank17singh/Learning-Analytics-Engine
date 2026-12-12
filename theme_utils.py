@@ -5,7 +5,6 @@ Implements UI/UX Pro Max and Hallmark-compliant modern-minimal dark theme.
 
 import streamlit as st
 
-
 THEME_CSS = """
 <style>
 /* Hallmark & UI-UX-Pro-Max Design System · Data-Dense Dashboard

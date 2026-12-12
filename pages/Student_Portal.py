@@ -19,8 +19,8 @@ from pypdf import PdfReader
 
 import llm_utils
 import placement
-from db_utils import get_db_connection, init_db
 import theme_utils
+from db_utils import get_db_connection, init_db
 
 st.set_page_config(
     page_title="Assessment & Analytics Portal",

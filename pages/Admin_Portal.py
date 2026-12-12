@@ -11,8 +11,8 @@ import streamlit as st
 
 import analytics
 import ml_models
-from db_utils import get_db_connection, init_db
 import theme_utils
+from db_utils import get_db_connection, init_db
 
 st.set_page_config(
     page_title="Assessment & Analytics Portal",

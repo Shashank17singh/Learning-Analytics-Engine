@@ -8,6 +8,7 @@ import streamlit as st
 
 import auth_rules
 import auth_utils
+import theme_utils
 from db_utils import (
     clear_login_failures,
     get_db_connection,
@@ -15,7 +16,6 @@ from db_utils import (
     is_login_locked,
     record_login_failure,
 )
-import theme_utils
 
 st.set_page_config(
     page_title="Assessment & Analytics Portal",
@@ -52,9 +52,7 @@ if not st.session_state.authenticated:
             unsafe_allow_html=True,
         )
 
-        auth_tab1, auth_tab2 = st.tabs(
-            ["Sign In", "Create Student Account"]
-        )
+        auth_tab1, auth_tab2 = st.tabs(["Sign In", "Create Student Account"])
 
         with auth_tab1:
             st.markdown(
