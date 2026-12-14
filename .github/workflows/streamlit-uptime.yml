@@ -1,0 +1,58 @@
+name: Streamlit availability
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/streamlit-uptime.yml'
+
+permissions: {}
+
+concurrency:
+  group: streamlit-availability
+
+jobs:
+  visit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Install Chromium and Playwright
+        run: |
+          python -m pip install 'playwright==1.62.0'
+          python -m playwright install --with-deps chromium
+      - name: Visit the public dashboard
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import TimeoutError, sync_playwright
+
+          url = "https://learning-analytics-engine.streamlit.app/"
+          with sync_playwright() as playwright:
+              browser = playwright.chromium.launch()
+              try:
+                  page = browser.new_page()
+                  page.goto(url, wait_until="domcontentloaded", timeout=60_000)
+                  app = page.frame_locator('iframe[title="streamlitApp"]')
+                  heading = "Learning Analytics Portal"
+                  ready = app.get_by_role("heading", name=heading, exact=True)
+                  if page.get_by_role("heading", name=heading, exact=True).is_visible():
+                      ready = page.get_by_role("heading", name=heading, exact=True)
+                  try:
+                      ready.wait_for(state="visible", timeout=25_000)
+                  except TimeoutError:
+                      wake_label = "Yes, get this app back up!"
+                      for surface in (page, app):
+                          wake = surface.get_by_role("button", name=wake_label, exact=True)
+                          if wake.is_visible(timeout=3_000):
+                              wake.click(timeout=10_000)
+                              break
+                      ready.wait_for(state="visible", timeout=120_000)
+                  print("Learning Analytics Portal loaded successfully.")
+              finally:
+                  browser.close()
+          PY
