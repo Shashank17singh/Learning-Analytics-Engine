@@ -1,6 +1,6 @@
 """
 Data analysis and statistical aggregations for assessment data.
-Extracts insights, correlations, and trends from SQLite using Pandas and NumPy.
+Extracts insights, correlations, and trends from PostgreSQL using Pandas and NumPy.
 """
 
 import numpy as np
@@ -8,7 +8,7 @@ import pandas as pd
 
 
 def get_attempts_dataframe(conn):
-    """Extract assessment attempts data from SQLite into a Pandas DataFrame."""
+    """Extract assessment attempts data from PostgreSQL into a Pandas DataFrame."""
     query = """
     SELECT 
         attempt_id,
@@ -148,7 +148,7 @@ def get_top_performers(conn, limit=10):
     SELECT
         student_name,
         COUNT(*) AS total_attempts,
-        ROUND(AVG(score_percentage), 2) AS avg_score,
+        ROUND(AVG(score_percentage)::numeric, 2) AS avg_score,
         MAX(score_percentage) AS best_score,
         MIN(score_percentage) AS worst_score,
         ROUND(AVG(time_taken_seconds), 1) AS avg_time_sec,
@@ -168,7 +168,7 @@ def get_daily_trends(conn):
     SELECT
         DATE(attempt_date) AS day,
         COUNT(*) AS attempts,
-        ROUND(AVG(score_percentage), 1) AS avg_score,
+        ROUND(AVG(score_percentage)::numeric, 1) AS avg_score,
         SUM(passed) AS passed_count,
         ROUND(SUM(passed) * 100.0 / COUNT(*), 1) AS pass_rate
     FROM attempts
@@ -186,7 +186,7 @@ def get_review_vs_passrate(conn):
         COUNT(*) AS total_attempts,
         SUM(passed) AS passed,
         ROUND(SUM(passed) * 100.0 / COUNT(*), 1) AS pass_rate,
-        ROUND(AVG(score_percentage), 1) AS avg_score,
+        ROUND(AVG(score_percentage)::numeric, 1) AS avg_score,
         ROUND(AVG(time_taken_seconds), 1) AS avg_time
     FROM attempts
     GROUP BY reviews_used
@@ -201,7 +201,7 @@ def get_difficulty_analysis(conn):
     SELECT
         total_questions AS question_count,
         COUNT(*) AS attempts,
-        ROUND(AVG(score_percentage), 1) AS avg_score,
+        ROUND(AVG(score_percentage)::numeric, 1) AS avg_score,
         ROUND(AVG(time_taken_seconds), 1) AS avg_time,
         ROUND(SUM(passed) * 100.0 / COUNT(*), 1) AS pass_rate
     FROM attempts
@@ -209,3 +209,23 @@ def get_difficulty_analysis(conn):
     ORDER BY total_questions ASC
     """
     return pd.read_sql_query(query, conn)
+
+
+def leaderboard_rows(attempts):
+    """Break tied percentages by marks before choosing the best row for each learner."""
+    order = [
+        "score_percentage",
+        "score",
+        "student_name",
+        "domain",
+        "subject",
+        "difficulty",
+        "max_marks",
+    ]
+    return (
+        attempts.sort_values(
+            order, ascending=[False, False, True, True, True, True, False]
+        )
+        .drop_duplicates(subset=["student_name"])
+        .reset_index(drop=True)
+    )

@@ -4,6 +4,8 @@ Handles routing, database initialization, and user authentication.
 Architecture note: Relies on `auth_utils` and `db_utils` to keep state sync and auth routing decoupled from UI code.
 """
 
+from contextlib import closing
+
 import streamlit as st
 
 import auth_rules
@@ -11,8 +13,8 @@ import auth_utils
 import theme_utils
 from db_utils import (
     clear_login_failures,
-    get_db_connection,
-    init_db,
+    database,
+    initialize_database,
     is_login_locked,
     record_login_failure,
 )
@@ -27,9 +29,7 @@ st.set_page_config(
 theme_utils.inject_custom_theme()
 
 
-_init_conn = get_db_connection()
-init_db(_init_conn)
-_init_conn.close()
+initialize_database()
 
 
 auth_utils.sync_session_state()
@@ -79,38 +79,37 @@ if not st.session_state.authenticated:
                     if not login_user or not login_pwd:
                         st.error("Please enter both username and password.")
                     else:
-                        conn = get_db_connection()
-                        cur = conn.cursor()
-                        cur.execute(
-                            "SELECT username, role, TRIM(password) FROM login WHERE LOWER(TRIM(username)) = %s AND status = 'active'",
-                            (login_user,),
-                        )
-                        row = cur.fetchone()
+                        with database() as conn, closing(conn.cursor()) as cur:
+                            cur.execute(
+                                "SELECT username, role, TRIM(password) FROM login WHERE LOWER(TRIM(username)) = %s AND status = 'active'",
+                                (login_user,),
+                            )
+                            row = cur.fetchone()
 
-                        # Only real accounts are counted, so made-up names add no rows.
-                        if row and is_login_locked(cur, row[0]):
-                            st.error(
-                                "Too many failed attempts. Please try again in 15 minutes."
-                            )
-                        elif row and auth_utils.verify_password(login_pwd, row[2]):
-                            clear_login_failures(cur, row[0])
-                            conn.commit()
-                            if auth_utils.needs_upgrade(row[2]):
-                                cur.execute(
-                                    "UPDATE login SET password = %s WHERE username = %s",
-                                    (auth_utils.hash_password(login_pwd), row[0]),
+                            # Only real accounts are counted, so made-up names add no rows.
+                            if row and is_login_locked(cur, row[0]):
+                                st.error(
+                                    "Too many failed attempts. Please try again in 15 minutes."
                                 )
+                            elif row and auth_utils.verify_password(login_pwd, row[2]):
+                                clear_login_failures(cur, row[0])
                                 conn.commit()
-                            auth_utils.login_user(row[0], row[1])
-                            st.success(f"Welcome back, {row[0]}!")
-                            st.rerun()
-                        else:
-                            if row:
-                                record_login_failure(cur, row[0])
-                                conn.commit()
-                            st.error(
-                                "Invalid credentials. If you are a new student, please create an account."
-                            )
+                                if auth_utils.needs_upgrade(row[2]):
+                                    cur.execute(
+                                        "UPDATE login SET password = %s WHERE username = %s",
+                                        (auth_utils.hash_password(login_pwd), row[0]),
+                                    )
+                                    conn.commit()
+                                auth_utils.login_user(row[0], row[1])
+                                st.success(f"Welcome back, {row[0]}!")
+                                st.rerun()
+                            else:
+                                if row:
+                                    record_login_failure(cur, row[0])
+                                    conn.commit()
+                                st.error(
+                                    "Invalid credentials. If you are a new student, please create an account."
+                                )
 
             st.markdown(
                 """
@@ -162,26 +161,25 @@ if not st.session_state.authenticated:
                     elif reg_pwd != reg_pwd2:
                         st.error("Passwords do not match. Please recheck.")
                     else:
-                        conn = get_db_connection()
-                        cur = conn.cursor()
-                        cur.execute(
-                            "SELECT username FROM login WHERE LOWER(TRIM(username)) = %s",
-                            (reg_user,),
-                        )
-                        if cur.fetchone():
-                            st.error(
-                                f"Username '{reg_user}' is already taken. Please choose another."
-                            )
-                        else:
-                            pwd_hash = auth_utils.hash_password(reg_pwd)
+                        with database() as conn, closing(conn.cursor()) as cur:
                             cur.execute(
-                                "INSERT INTO login VALUES (%s, %s, 'student', 'active')",
-                                (reg_user, pwd_hash),
+                                "SELECT username FROM login WHERE LOWER(TRIM(username)) = %s",
+                                (reg_user,),
                             )
-                            conn.commit()
-                            st.success(
-                                "Account created successfully! Please switch to the Sign In tab."
-                            )
+                            if cur.fetchone():
+                                st.error(
+                                    f"Username '{reg_user}' is already taken. Please choose another."
+                                )
+                            else:
+                                pwd_hash = auth_utils.hash_password(reg_pwd)
+                                cur.execute(
+                                    "INSERT INTO login (username,password,role,status,full_name) VALUES (%s, %s, 'student', 'active', %s)",
+                                    (reg_user, pwd_hash, reg_name),
+                                )
+                                conn.commit()
+                                st.success(
+                                    "Account created successfully! Please switch to the Sign In tab."
+                                )
 
 else:
     if st.session_state.user_role != "admin":

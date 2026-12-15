@@ -57,18 +57,6 @@ Set 'options' to {}. Set 'correct' to what a strong answer covers, and 'explanat
 common mistakes to avoid.
 """
 
-_MOCK = (
-    _APTITUDE
-    + """
-Follow the typical pattern of this hiring test without claiming to be an official paper.
-Make the last 2 questions "coding" questions and every earlier question aptitude or
-technical multiple choice.
-"""
-    + _CODING.replace("Use ONLY", "For the 2").replace(
-        '"coding" questions, in', '"coding" questions, write them in'
-    )
-)
-
 ROUNDS = {
     "Aptitude Round": Round(
         20, 25, "Medium", "Timed quantitative, logical and verbal questions.", _APTITUDE
@@ -88,9 +76,8 @@ ROUNDS = {
     "Group Discussion & Writing": Round(
         2, 25, "Medium", "Discussion points, emails and essays.", _WRITTEN
     ),
-    "Company Mock Tests": Round(
-        22, 90, "Hard", "20 multiple-choice questions, then 2 coding problems.", _MOCK
-    ),
+    # Resolved per company, role and mode by company_practice.
+    "Company Mock Tests": None,
 }
 
 _RUBRICS = {
@@ -115,7 +102,15 @@ def round_for(domain: str, subject: str) -> str | None:
     if domain != PLACEMENT_DOMAIN:
         return None
     name = subject.split(" - ")[0].strip()
-    return name if name in ROUNDS else None
+    return name if ROUNDS.get(name) is not None else None
+
+
+def choice_keys(value):
+    """Normalise comma-delimited keys and option labels returned by checkboxes."""
+    values = value if isinstance(value, (list, tuple)) else str(value).split(",")
+    return {
+        key for item in values if (key := str(item).split(")", 1)[0].strip().lower())
+    }
 
 
 def answer_matches(given: object, correct: object) -> bool:
@@ -140,7 +135,9 @@ def clean_questions(raw: object) -> list[dict]:
             not isinstance(options, dict) or len(options) < 2
         ):
             continue
-        if kind not in WRITTEN_TYPES and not question.get("correct"):
+        if kind not in WRITTEN_TYPES and (
+            question.get("correct") is None or not str(question["correct"]).strip()
+        ):
             continue
         usable.append({**question, "type": kind, "qno": len(usable) + 1})
     return usable
