@@ -232,6 +232,27 @@
         "Vocabulary",
         "Fill in the Blanks"
       ],
+      "Verbal Reasoning": [
+        "Word Analogies",
+        "Statements and Assumptions",
+        "Arguments and Conclusions",
+        "Inference",
+        "Cause and Effect"
+      ],
+      "English Language": [
+        "Grammar and Error Spotting",
+        "Sentence Correction",
+        "Vocabulary",
+        "Para Jumbles",
+        "Fill in the Blanks",
+        "Active and Passive Voice"
+      ],
+      "Reading Comprehension": [
+        "Main Idea",
+        "Passage Inference",
+        "Author's Tone",
+        "Words in Context"
+      ],
       "Data Interpretation": [
         "Tables",
         "Caselets",
@@ -338,21 +359,7 @@
         "Essay Writing"
       ]
     },
-    "Company Mock Tests": {
-      "Service-Based Company Style": [
-        "TCS NQT Style",
-        "Infosys Style",
-        "Wipro Style",
-        "Accenture Style",
-        "Cognizant Style",
-        "Capgemini Style"
-      ],
-      "Product-Based Company Style": [
-        "Online Assessment: Amazon Style",
-        "Online Assessment: Microsoft Style",
-        "Online Assessment: Google Style"
-      ]
-    }
+    "Company Mock Tests": null
   },
   "Business, Management & Finance": {
     "BBA (Bachelor of Business Administration)": {

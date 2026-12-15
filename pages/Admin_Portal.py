@@ -12,7 +12,8 @@ import streamlit as st
 import analytics
 import ml_models
 import theme_utils
-from db_utils import get_db_connection, init_db
+from db_utils import database, initialize_database
+from exam_ui import format_time_str
 
 st.set_page_config(
     page_title="Assessment & Analytics Portal",
@@ -25,18 +26,7 @@ theme_utils.inject_custom_theme()
 theme_utils.configure_matplotlib_dark()
 
 
-_init_conn = get_db_connection()
-init_db(_init_conn)
-_init_conn.close()
-
-
-def format_time_str(seconds):
-    if pd.isna(seconds):
-        return ""
-    s = int(seconds)
-    return f"{s // 3600}h {(s % 3600) // 60}m {s % 60}s".replace("0h ", "").replace(
-        "0m ", ""
-    )
+initialize_database()
 
 
 import auth_utils
@@ -54,7 +44,6 @@ if not st.session_state.authenticated or st.session_state.user_role != "admin":
     st.switch_page("app.py")
     st.stop()
 
-conn = get_db_connection()
 
 admin_tabs = st.tabs(
     [
@@ -66,7 +55,15 @@ admin_tabs = st.tabs(
 )
 
 with admin_tabs[0]:
-    df_raw = pd.read_sql_query("SELECT * FROM attempts ORDER BY attempt_id ASC", conn)
+    with database() as conn:
+        df_raw = pd.read_sql_query(
+            "SELECT * FROM attempts ORDER BY attempt_id ASC", conn
+        )
+    if not df_raw.empty:
+        if "max_marks" not in df_raw:
+            df_raw["max_marks"] = df_raw["total_questions"]
+        df_raw["max_marks"] = df_raw["max_marks"].fillna(df_raw["total_questions"])
+        df_raw = df_raw.drop(columns=["company_result"], errors="ignore")
 
     if df_raw.empty:
         st.markdown("### Cohort Assessment Analytics")
@@ -142,6 +139,7 @@ with admin_tabs[0]:
             ax1.set_xlabel("Score %")
             ax1.legend()
             st.pyplot(fig1)
+            plt.close(fig1)
 
         with row1_col2:
             fig2, ax2 = plt.subplots(figsize=(7, 4.5))
@@ -170,6 +168,7 @@ with admin_tabs[0]:
             ax2.set_xlabel("Time Taken (Seconds)")
             ax2.set_ylabel("Score %")
             st.pyplot(fig2)
+            plt.close(fig2)
 
         row2_col1, row2_col2 = st.columns(2)
         with row2_col1:
@@ -185,6 +184,7 @@ with admin_tabs[0]:
             )
             ax4.set_title(f"{chart_prefix} Competency Breakdown", fontweight="bold")
             st.pyplot(fig4)
+            plt.close(fig4)
 
         st.markdown(f"#### Complete {chart_prefix} Attempt Records")
         df_cohort_display = df_cohort.copy()
@@ -206,6 +206,7 @@ with admin_tabs[0]:
                 "student_name": "Student Name",
                 "score": "Score",
                 "total_questions": "Total Questions",
+                "max_marks": "Max marks",
                 "score_percentage": st.column_config.NumberColumn(
                     "Score %", format="%.1f%%"
                 ),
@@ -230,7 +231,8 @@ with admin_tabs[0]:
 
 with admin_tabs[1]:
     st.markdown("### Predictive Analytics & Machine Learning")
-    df_ml = pd.read_sql_query("SELECT * FROM attempts ORDER BY attempt_date ASC", conn)
+    df_ml = df_raw.copy()
+    model = ml_models.AssessmentAnalyticsModel()
 
     if df_ml.empty or len(df_ml) < 20:
         st.warning(
@@ -251,21 +253,24 @@ with admin_tabs[1]:
         with ml_sub_tabs[0]:
             st.markdown("#### Binary Classification: Pass/Fail Prediction")
             st.caption(
-                "Models: Logistic Regression & Random Forest | Features: time, speed"
+                "Next attempt forecast from prior results. The latest quarter is held out chronologically."
             )
 
             with st.spinner("Training classifiers..."):
-                clf = ml_models.train_classifiers(df_ml)
+                clf = model.train_classifiers(df_ml)
 
-            if "error" in clf:
-                st.error(clf["error"])
+            if not clf:
+                st.info(
+                    "Need at least eight repeat attempts and both outcomes in the training period."
+                )
             else:
                 metrics_data = []
                 for name, key in [
                     ("Logistic Regression", "logistic_regression"),
                     ("Random Forest", "random_forest"),
                 ]:
-                    r = clf[key]
+                    r = clf[key].metrics
+                    folds = clf[key].additional_data["cv_folds"]
                     metrics_data.append(
                         {
                             "Model": name,
@@ -273,7 +278,9 @@ with admin_tabs[1]:
                             "Precision": f"{r['precision']:.4f}",
                             "Recall": f"{r['recall']:.4f}",
                             "F1-Score": f"{r['f1']:.4f}",
-                            "CV Mean (5-fold)": f"{r['cv_mean']:.4f} ± {r['cv_std']:.4f}",
+                            "Time-series validation": f"{r['cv_mean']:.3f} ± {r['cv_std']:.3f} ({folds} folds)"
+                            if folds
+                            else "Insufficient history",
                         }
                     )
                 st.dataframe(
@@ -287,7 +294,7 @@ with admin_tabs[1]:
                 with clf_col1:
                     st.markdown("**Confusion Matrix (Random Forest)**")
                     fig_cm, ax_cm = plt.subplots(figsize=(5, 4))
-                    cm = clf["random_forest"]["confusion_matrix"]
+                    cm = clf["random_forest"].additional_data["confusion_matrix"]
                     sns.heatmap(
                         cm,
                         annot=True,
@@ -301,73 +308,87 @@ with admin_tabs[1]:
                     ax_cm.set_ylabel("Actual")
                     ax_cm.set_title("Confusion Matrix", fontweight="bold")
                     st.pyplot(fig_cm)
+                    plt.close(fig_cm)
 
                 with clf_col2:
                     st.markdown("**Feature Importances (Random Forest)**")
                     fig_fi, ax_fi = plt.subplots(figsize=(5, 4))
-                    imp = clf["random_forest"]["feature_importances"]
+                    imp = clf["random_forest"].additional_data["feature_importances"]
                     colors = sns.color_palette("Blues_r", len(imp))
                     imp.plot(kind="barh", ax=ax_fi, color=colors)
                     ax_fi.set_xlabel("Importance")
                     ax_fi.set_title("Feature Importances", fontweight="bold")
                     ax_fi.invert_yaxis()
                     st.pyplot(fig_fi)
+                    plt.close(fig_fi)
 
         with ml_sub_tabs[1]:
             st.markdown("#### Linear Regression: Score Prediction")
-            st.caption("Predicting score_percentage from engagement features")
+            st.caption(
+                "Next score from previous marks, time spent and number of attempts."
+            )
 
             with st.spinner("Training regression model..."):
-                reg = ml_models.train_regression(df_ml)
+                regression = model.train_regression(df_ml)
 
-            reg_m1, reg_m2, reg_m3, reg_m4 = st.columns(4)
-            reg_m1.metric("MAE", f"{reg['mae']:.2f}")
-            reg_m2.metric("RMSE", f"{reg['rmse']:.2f}")
-            reg_m3.metric("R² Score", f"{reg['r2']:.4f}")
-            reg_m4.metric("Intercept", f"{reg['intercept']:.2f}")
+            if regression is None:
+                st.info("Need at least eight repeat attempts to forecast a score.")
+            else:
+                reg = {
+                    **regression.metrics,
+                    **regression.additional_data,
+                    "predictions": regression.predictions,
+                }
+                reg_m1, reg_m2, reg_m3, reg_m4 = st.columns(4)
+                reg_m1.metric("MAE", f"{reg['mae']:.2f}")
+                reg_m2.metric("RMSE", f"{reg['rmse']:.2f}")
+                reg_m3.metric("R² Score", f"{reg['r2']:.4f}")
+                reg_m4.metric("Intercept", f"{reg['intercept']:.2f}")
 
-            reg_col1, reg_col2 = st.columns(2)
+                reg_col1, reg_col2 = st.columns(2)
 
-            with reg_col1:
-                st.markdown("**Actual vs Predicted Scores**")
-                fig_reg, ax_reg = plt.subplots(figsize=(6, 5))
-                ax_reg.scatter(
-                    reg["y_test"],
-                    reg["predictions"],
-                    alpha=0.6,
-                    color="#2563EB",
-                    s=30,
-                )
-                min_val = min(reg["y_test"].min(), reg["predictions"].min())
-                max_val = max(reg["y_test"].max(), reg["predictions"].max())
-                ax_reg.plot(
-                    [min_val, max_val],
-                    [min_val, max_val],
-                    "r--",
-                    linewidth=1.5,
-                    label="Perfect Prediction",
-                )
-                ax_reg.set_xlabel("Actual Score %")
-                ax_reg.set_ylabel("Predicted Score %")
-                ax_reg.set_title("Actual vs Predicted", fontweight="bold")
-                ax_reg.legend()
-                st.pyplot(fig_reg)
+                with reg_col1:
+                    st.markdown("**Actual vs Predicted Scores**")
+                    fig_reg, ax_reg = plt.subplots(figsize=(6, 5))
+                    ax_reg.scatter(
+                        reg["y_test"],
+                        reg["predictions"],
+                        alpha=0.6,
+                        color="#2563EB",
+                        s=30,
+                    )
+                    min_val = min(reg["y_test"].min(), reg["predictions"].min())
+                    max_val = max(reg["y_test"].max(), reg["predictions"].max())
+                    ax_reg.plot(
+                        [min_val, max_val],
+                        [min_val, max_val],
+                        "r--",
+                        linewidth=1.5,
+                        label="Perfect Prediction",
+                    )
+                    ax_reg.set_xlabel("Actual Score %")
+                    ax_reg.set_ylabel("Predicted Score %")
+                    ax_reg.set_title("Actual vs Predicted", fontweight="bold")
+                    ax_reg.legend()
+                    st.pyplot(fig_reg)
+                    plt.close(fig_reg)
 
-            with reg_col2:
-                st.markdown("**Regression Coefficients**")
-                fig_coef, ax_coef = plt.subplots(figsize=(6, 5))
-                coefs = reg["coefficients"].sort_values()
-                bar_colors = ["#DC2626" if c < 0 else "#16A34A" for c in coefs]
-                coefs.plot(kind="barh", ax=ax_coef, color=bar_colors)
-                ax_coef.axvline(0, color="black", linewidth=0.8)
-                ax_coef.set_xlabel("Coefficient Value")
-                ax_coef.set_title("Feature Coefficients", fontweight="bold")
-                st.pyplot(fig_coef)
+                with reg_col2:
+                    st.markdown("**Regression Coefficients**")
+                    fig_coef, ax_coef = plt.subplots(figsize=(6, 5))
+                    coefs = reg["coefficients"].sort_values()
+                    bar_colors = ["#DC2626" if c < 0 else "#16A34A" for c in coefs]
+                    coefs.plot(kind="barh", ax=ax_coef, color=bar_colors)
+                    ax_coef.axvline(0, color="black", linewidth=0.8)
+                    ax_coef.set_xlabel("Coefficient Value")
+                    ax_coef.set_title("Feature Coefficients", fontweight="bold")
+                    st.pyplot(fig_coef)
+                    plt.close(fig_coef)
 
         with ml_sub_tabs[2]:
             st.markdown("#### K-Means Clustering: Learner Segmentation")
             st.caption(
-                "Unsupervised grouping of learners by score, time, and review usage"
+                "Grouping attempts by score and time. Groups are ordered by average score."
             )
 
             n_clusters = st.slider(
@@ -375,76 +396,85 @@ with admin_tabs[1]:
             )
 
             with st.spinner("Running K-Means..."):
-                clust = ml_models.train_clustering(df_ml, n_clusters=n_clusters)
+                clust = model.train_clustering(df_ml, n_clusters=n_clusters)
 
-            st.metric(
-                "Silhouette Score",
-                f"{clust['silhouette_score']:.4f}",
-                help="Ranges from -1 to 1. Higher is better — indicates well-separated clusters.",
-            )
-
-            st.markdown("**Cluster Summary**")
-            summary_display = clust["cluster_summary"][
-                ["segment", "count", "avg_score", "avg_time"]
-            ].copy()
-            summary_display.columns = [
-                "Segment",
-                "Count",
-                "Avg Score %",
-                "Avg Time (s)",
-                "Avg Reviews",
-            ]
-            st.dataframe(summary_display, width="stretch", hide_index=True)
-
-            clust_col1, clust_col2 = st.columns(2)
-
-            with clust_col1:
-                st.markdown("**Cluster Visualization (Score vs Time)**")
-                fig_cl, ax_cl = plt.subplots(figsize=(6, 5))
-                df_c = clust["df_clustered"]
-                scatter = ax_cl.scatter(
-                    df_c["time_taken_seconds"],
-                    df_c["score_percentage"],
-                    c=df_c["cluster"],
-                    cmap="Set2",
-                    alpha=0.7,
-                    s=40,
-                    edgecolors="white",
-                    linewidth=0.5,
+            if not clust:
+                st.info("More variation in scores and time is needed for clustering.")
+            else:
+                if clust["model"].n_clusters != n_clusters:
+                    st.caption(
+                        f"Using {clust['model'].n_clusters} distinct clusters for these data."
+                    )
+                n_clusters = clust["model"].n_clusters
+                st.metric(
+                    "Silhouette Score",
+                    f"{clust['metrics']['silhouette_score']:.4f}",
+                    help="Ranges from -1 to 1. Higher is better — indicates well-separated clusters.",
                 )
-                ax_cl.set_xlabel("Time Taken (seconds)")
-                ax_cl.set_ylabel("Score %")
-                ax_cl.set_title("K-Means Clusters", fontweight="bold")
-                plt.colorbar(scatter, ax=ax_cl, label="Cluster")
-                st.pyplot(fig_cl)
 
-            with clust_col2:
-                st.markdown("**Elbow Method (Optimal K)**")
-                fig_el, ax_el = plt.subplots(figsize=(6, 5))
-                ax_el.plot(
-                    clust["elbow_data"]["k_range"],
-                    clust["elbow_data"]["inertias"],
-                    "bo-",
-                    linewidth=2,
-                    markersize=8,
-                )
-                ax_el.axvline(
-                    n_clusters,
-                    color="red",
-                    linestyle="--",
-                    label=f"Selected K={n_clusters}",
-                )
-                ax_el.set_xlabel("Number of Clusters (K)")
-                ax_el.set_ylabel("Inertia (Within-Cluster Sum of Squares)")
-                ax_el.set_title("Elbow Method", fontweight="bold")
-                ax_el.legend()
-                st.pyplot(fig_el)
+                st.markdown("**Cluster Summary**")
+                summary_display = clust["cluster_summary"][
+                    ["segment", "count", "avg_score", "avg_time"]
+                ].copy()
+                summary_display.columns = [
+                    "Segment",
+                    "Count",
+                    "Avg Score %",
+                    "Avg Time (s)",
+                ]
+                st.dataframe(summary_display, width="stretch", hide_index=True)
+
+                clust_col1, clust_col2 = st.columns(2)
+
+                with clust_col1:
+                    st.markdown("**Cluster Visualization (Score vs Time)**")
+                    fig_cl, ax_cl = plt.subplots(figsize=(6, 5))
+                    df_c = clust["df_clustered"]
+                    scatter = ax_cl.scatter(
+                        df_c["time_taken_seconds"],
+                        df_c["score_percentage"],
+                        c=df_c["cluster"],
+                        cmap="Set2",
+                        alpha=0.7,
+                        s=40,
+                        edgecolors="white",
+                        linewidth=0.5,
+                    )
+                    ax_cl.set_xlabel("Time Taken (seconds)")
+                    ax_cl.set_ylabel("Score %")
+                    ax_cl.set_title("K-Means Clusters", fontweight="bold")
+                    plt.colorbar(scatter, ax=ax_cl, label="Cluster")
+                    st.pyplot(fig_cl)
+                    plt.close(fig_cl)
+
+                with clust_col2:
+                    st.markdown("**Elbow Method (Optimal K)**")
+                    fig_el, ax_el = plt.subplots(figsize=(6, 5))
+                    ax_el.plot(
+                        clust["elbow_data"]["k_range"],
+                        clust["elbow_data"]["inertias"],
+                        "bo-",
+                        linewidth=2,
+                        markersize=8,
+                    )
+                    ax_el.axvline(
+                        n_clusters,
+                        color="red",
+                        linestyle="--",
+                        label=f"Selected K={n_clusters}",
+                    )
+                    ax_el.set_xlabel("Number of Clusters (K)")
+                    ax_el.set_ylabel("Inertia (Within-Cluster Sum of Squares)")
+                    ax_el.set_title("Elbow Method", fontweight="bold")
+                    ax_el.legend()
+                    st.pyplot(fig_el)
+                    plt.close(fig_el)
 
         with ml_sub_tabs[3]:
             st.markdown("#### Feature Engineering: Derived Features")
             st.caption("New features computed from raw attempt data for ML modeling")
 
-            df_feat = ml_models.engineer_features(df_ml)
+            df_feat = model.engineer_features(df_ml)
             feature_cols = [
                 "student_name",
                 "score_percentage",
@@ -470,7 +500,7 @@ with admin_tabs[1]:
                     "time_taken_seconds": "Time Taken",
                     "reviews_used": "Reviews Used",
                     "speed": st.column_config.NumberColumn(
-                        "Speed (Q/s)", format="%.4f"
+                        "Marks per second", format="%.4f"
                     ),
                     "review_ratio": st.column_config.NumberColumn(
                         "Review Ratio", format="%.2f"
@@ -507,6 +537,7 @@ with admin_tabs[1]:
             )
             ax_corr.set_title("Feature Correlation Heatmap", fontweight="bold")
             st.pyplot(fig_corr)
+            plt.close(fig_corr)
 
         with ml_sub_tabs[4]:
             st.markdown("#### Advanced SQL Analytics")
@@ -515,11 +546,13 @@ with admin_tabs[1]:
             )
 
             st.markdown("** Top Performers (GROUP BY + HAVING + ORDER BY):**")
-            df_top = analytics.get_top_performers(conn)
+            with database() as conn:
+                df_top = analytics.get_top_performers(conn)
+                df_daily = analytics.get_daily_trends(conn)
+                df_reviews = analytics.get_review_vs_passrate(conn)
             st.dataframe(df_top, width="stretch", hide_index=True)
 
             st.markdown("** Daily Attempt Trends (DATE + GROUP BY):**")
-            df_daily = analytics.get_daily_trends(conn)
             if not df_daily.empty:
                 fig_daily, ax_daily = plt.subplots(figsize=(10, 4))
                 ax_daily.bar(
@@ -543,25 +576,27 @@ with admin_tabs[1]:
                 ax_daily.legend(loc="upper left")
                 ax_daily2.legend(loc="upper right")
                 st.pyplot(fig_daily)
+                plt.close(fig_daily)
 
             st.markdown("**Review Usage vs Pass Rate (Group Aggregation):**")
-            df_reviews = analytics.get_review_vs_passrate(conn)
             st.dataframe(df_reviews, width="stretch", hide_index=True)
 
 with admin_tabs[2]:
     st.markdown("### Registered User Accounts")
-    df_users = pd.read_sql_query(
-        'SELECT username AS "Username", role AS "Role", status AS "Status" FROM login',
-        conn,
-    )
+    with database() as conn:
+        df_users = pd.read_sql_query(
+            'SELECT username AS "Username", full_name AS "Name", role AS "Role", status AS "Status" FROM login',
+            conn,
+        )
     st.dataframe(df_users, width="stretch", hide_index=True)
 
 with admin_tabs[3]:
     st.markdown("### Global Assessment Leaderboard")
 
-    df_filters = pd.read_sql_query(
-        "SELECT DISTINCT domain, subject, difficulty FROM attempts", conn
-    )
+    with database() as conn:
+        df_filters = pd.read_sql_query(
+            "SELECT DISTINCT domain, subject, difficulty FROM attempts", conn
+        )
 
     col1, col2, col3 = st.columns(3)
     with col1:
@@ -582,7 +617,7 @@ with admin_tabs[3]:
             "Filter by Difficulty", difficulties, key="admin_lb_diff"
         )
 
-    query = "SELECT student_name, score, total_questions, score_percentage, domain, subject, difficulty FROM attempts WHERE 1=1"
+    query = "SELECT student_name, score, COALESCE(max_marks, total_questions) AS max_marks, score_percentage, domain, subject, difficulty FROM attempts WHERE 1=1"
     params = []
     if selected_domain != "All":
         query += " AND domain = %s"
@@ -594,41 +629,25 @@ with admin_tabs[3]:
         query += " AND difficulty = %s"
         params.append(selected_difficulty)
 
-    df_all = pd.read_sql_query(query, conn, params=params)
+    with database() as conn:
+        df_all = pd.read_sql_query(query, conn, params=params)
 
     if not df_all.empty:
-        idx = df_all.groupby("student_name")["score_percentage"].idxmax()
-        df_admin_lb = (
-            df_all.loc[idx]
-            .sort_values(by=["score_percentage", "score"], ascending=[False, False])
-            .reset_index(drop=True)
-        )
+        df_admin_lb = analytics.leaderboard_rows(df_all)
 
-        df_admin_lb.rename(
+        df_admin_lb = df_admin_lb.rename(
             columns={
                 "student_name": "Candidate",
                 "score": "Score",
-                "total_questions": "Total",
+                "max_marks": "Max marks",
                 "score_percentage": "Score %",
                 "domain": "Domain",
                 "subject": "Subject",
                 "difficulty": "Difficulty",
             },
-            inplace=True,
         )
 
-        ranks = [
-            (
-                " 1st"
-                if i == 0
-                else " 2nd"
-                if i == 1
-                else " 3rd"
-                if i == 2
-                else f"{i + 1}th"
-            )
-            for i in range(len(df_admin_lb))
-        ]
+        ranks = range(1, len(df_admin_lb) + 1)
         df_admin_lb.insert(0, "Rank", ranks)
         st.dataframe(
             df_admin_lb,

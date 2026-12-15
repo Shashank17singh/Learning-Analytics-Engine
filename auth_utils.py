@@ -3,6 +3,7 @@ Authentication utilities for managing session state.
 Handles cookie-based persistence of logins.
 """
 
+import hashlib
 import json
 import os
 import time
@@ -12,6 +13,7 @@ from pathlib import Path
 import extra_streamlit_components as stx
 import streamlit as st
 
+import practice_session
 from auth_rules import SESSION_SECONDS, session_is_active
 from passwords import hash_password, legacy_hash, needs_upgrade, verify_password
 
@@ -50,8 +52,12 @@ def sync_session_state():
                 with open(session_file, "r") as f:
                     data = json.load(f)
                 if not session_is_active(data, time.time()):
+                    _clear_session()
                     session_file.unlink(missing_ok=True)
                     return
+                st.session_state.recovery_id = hashlib.sha256(
+                    token.encode()
+                ).hexdigest()
                 st.session_state.authenticated = True
                 st.session_state.username = data.get("username")
                 st.session_state.user_role = data.get("user_role")
@@ -66,6 +72,7 @@ def login_user(username, role):
     st.session_state.user_role = role
 
     token = str(uuid.uuid4())
+    st.session_state.recovery_id = hashlib.sha256(token.encode()).hexdigest()
 
     with open(_session_path(token), "w") as f:
         json.dump(
@@ -81,14 +88,20 @@ def login_user(username, role):
     cm.set("session_token", token, max_age=SESSION_SECONDS)
 
 
-def logout_user():
-    """Terminate the user session and clear associated authentication data."""
+def _clear_session():
+    # Forget answers, uploaded study text and provider settings along with identity.
+    practice_session.forget(st.session_state)
+    st.session_state.clear()
     st.session_state.authenticated = False
     st.session_state.username = ""
     st.session_state.user_role = ""
 
+
+def logout_user():
+    """Terminate the user session and clear associated assessment state."""
     cm = get_cookie_manager()
-    token = cm.get("session_token")
+    token = st.context.cookies.get("session_token") or cm.get("session_token")
+    _clear_session()
     if token:
         try:
             _session_path(token).unlink(missing_ok=True)

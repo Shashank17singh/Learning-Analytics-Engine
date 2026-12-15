@@ -3,7 +3,6 @@ Machine Learning models for assessment analytics.
 Provides a unified interface for classification, regression, and clustering.
 """
 
-import logging
 from dataclasses import dataclass
 from typing import Any
 
@@ -24,18 +23,18 @@ from sklearn.metrics import (
     recall_score,
     silhouette_score,
 )
-from sklearn.model_selection import cross_val_score, train_test_split
+from sklearn.model_selection import TimeSeriesSplit, cross_val_score
+from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-logger = logging.getLogger(__name__)
-
-# Core features used across multiple models
+# Only values known before the current attempt are used for forecasts.
 BASE_FEATURES = [
-    "time_taken_seconds",
-    "total_questions",
-    "speed",
+    "previous_percentage",
+    "prior_mean",
+    "previous_seconds",
+    "attempt_number",
 ]
-CLASSIFICATION_FEATURES = BASE_FEATURES + ["is_fast"]
+CLASSIFICATION_FEATURES = BASE_FEATURES.copy()
 
 
 @dataclass
@@ -70,7 +69,10 @@ class AssessmentAnalyticsModel:
         df["is_fast"] = (df["time_taken_seconds"] < median_time).astype(int)
 
         # Calculate attempt trajectory
-        df = df.sort_values(["student_name", "attempt_date"])
+        df["review_ratio"] = df.get("reviews_used", 0) / df.get(
+            "total_questions", pd.Series(1, index=df.index)
+        ).clip(lower=1)
+        df = self._chronological(df)
         df["attempt_number"] = df.groupby("student_name").cumcount() + 1
         df["score_improvement"] = (
             df.groupby("student_name")["score_percentage"].diff().fillna(0)
@@ -78,110 +80,116 @@ class AssessmentAnalyticsModel:
 
         return df
 
-    def train_classifiers(self, df: pd.DataFrame) -> dict[str, ModelResult]:
-        """Trains Logistic Regression and Random Forest models to predict pass/fail."""
-        df = self.engineer_features(df)
-        X = df[CLASSIFICATION_FEATURES].fillna(0)
-        y = df["passed"].astype(int)
+    @staticmethod
+    def _chronological(df):
+        ordered = df.copy()
+        ordered["attempt_date"] = pd.to_datetime(
+            ordered["attempt_date"], utc=True, errors="coerce", format="mixed"
+        )
+        keys = ["attempt_date"]
+        if "attempt_id" in ordered:
+            keys.append("attempt_id")
+        return ordered.sort_values(keys, kind="stable")
 
-        if len(y.unique()) < 2:
-            logger.warning(
-                "Insufficient class variance (needs both pass and fail records)."
-            )
+    def forecast_frame(self, df):
+        """One-step-ahead forecasts. Ignore undated and first-ever attempts."""
+        frame = self._chronological(df).dropna(
+            subset=["attempt_date", "score_percentage", "student_name"]
+        )
+        students = frame.groupby("student_name", sort=False)
+        frame["attempt_number"] = students.cumcount() + 1
+        frame["previous_percentage"] = students["score_percentage"].shift(1)
+        frame["previous_seconds"] = students["time_taken_seconds"].shift(1)
+        frame["prior_mean"] = students["score_percentage"].transform(
+            lambda values: values.shift(1).expanding().mean()
+        )
+        return frame.dropna(subset=BASE_FEATURES).reset_index(drop=True)
+
+    def train_classifiers(self, df: pd.DataFrame) -> dict[str, ModelResult]:
+        frame = self.forecast_frame(df)
+        if len(frame) < 8:
+            return {}
+        split = len(frame) * 3 // 4
+        X = frame[CLASSIFICATION_FEATURES]
+        y = frame["passed"].astype(int)
+        X_train, X_test = X.iloc[:split], X.iloc[split:]
+        y_train, y_test = y.iloc[:split], y.iloc[split:]
+        if y_train.nunique() < 2:
             return {}
 
-        X_train, X_test, y_train, y_test = train_test_split(
-            X, y, test_size=0.25, random_state=self.random_state, stratify=y
-        )
-
-        scaler = StandardScaler()
-        X_train_sc = scaler.fit_transform(X_train)
-        X_test_sc = scaler.transform(X_test)
-
+        # Never include the final quarter in tuning or fit a scaler across folds.
+        folds = [
+            (train, val)
+            for train, val in TimeSeriesSplit(n_splits=5).split(X_train)
+            if y_train.iloc[train].nunique() == 2
+        ]
+        models = {
+            "logistic_regression": make_pipeline(
+                StandardScaler(),
+                LogisticRegression(random_state=self.random_state, max_iter=1000),
+            ),
+            "random_forest": RandomForestClassifier(
+                n_estimators=100, random_state=self.random_state, max_depth=5
+            ),
+        }
         results = {}
-
-        # Logistic Regression
-        lr = LogisticRegression(random_state=self.random_state, max_iter=1000)
-        lr.fit(X_train_sc, y_train)
-        lr_preds = lr.predict(X_test_sc)
-        lr_cv = cross_val_score(lr, scaler.transform(X), y, cv=5, scoring="accuracy")
-
-        results["logistic_regression"] = ModelResult(
-            model=lr,
-            predictions=lr_preds,
-            metrics={
-                "accuracy": accuracy_score(y_test, lr_preds),
-                "precision": precision_score(y_test, lr_preds, zero_division=0),
-                "recall": recall_score(y_test, lr_preds, zero_division=0),
-                "f1": f1_score(y_test, lr_preds, zero_division=0),
-                "cv_mean": lr_cv.mean(),
-                "cv_std": lr_cv.std(),
-            },
-            feature_names=CLASSIFICATION_FEATURES,
-            additional_data={
-                "confusion_matrix": confusion_matrix(y_test, lr_preds),
-                "report": classification_report(y_test, lr_preds, output_dict=True),
-            },
-        )
-
-        # Random Forest
-        rf = RandomForestClassifier(
-            n_estimators=100, random_state=self.random_state, max_depth=5
-        )
-        rf.fit(X_train, y_train)
-        rf_preds = rf.predict(X_test)
-        rf_cv = cross_val_score(rf, X, y, cv=5, scoring="accuracy")
-
-        importances = pd.Series(
-            rf.feature_importances_, index=CLASSIFICATION_FEATURES
-        ).sort_values(ascending=False)
-
-        results["random_forest"] = ModelResult(
-            model=rf,
-            predictions=rf_preds,
-            metrics={
-                "accuracy": accuracy_score(y_test, rf_preds),
-                "precision": precision_score(y_test, rf_preds, zero_division=0),
-                "recall": recall_score(y_test, rf_preds, zero_division=0),
-                "f1": f1_score(y_test, rf_preds, zero_division=0),
-                "cv_mean": rf_cv.mean(),
-                "cv_std": rf_cv.std(),
-            },
-            feature_names=CLASSIFICATION_FEATURES,
-            additional_data={
-                "confusion_matrix": confusion_matrix(y_test, rf_preds),
-                "report": classification_report(y_test, rf_preds, output_dict=True),
-                "feature_importances": importances,
-            },
-        )
-
+        for name, model in models.items():
+            model.fit(X_train, y_train)
+            predicted = model.predict(X_test)
+            cv = (
+                cross_val_score(model, X_train, y_train, cv=folds, scoring="accuracy")
+                if folds
+                else np.array([])
+            )
+            data = {
+                "confusion_matrix": confusion_matrix(y_test, predicted, labels=[0, 1]),
+                "report": classification_report(
+                    y_test, predicted, labels=[0, 1], zero_division=0, output_dict=True
+                ),
+                "cv_folds": len(cv),
+            }
+            if name == "random_forest":
+                data["feature_importances"] = pd.Series(
+                    model.feature_importances_, index=CLASSIFICATION_FEATURES
+                ).sort_values(ascending=False)
+            results[name] = ModelResult(
+                model,
+                predicted,
+                {
+                    "accuracy": accuracy_score(y_test, predicted),
+                    "precision": precision_score(y_test, predicted, zero_division=0),
+                    "recall": recall_score(y_test, predicted, zero_division=0),
+                    "f1": f1_score(y_test, predicted, zero_division=0),
+                    "cv_mean": cv.mean() if folds else np.nan,
+                    "cv_std": cv.std() if folds else np.nan,
+                },
+                CLASSIFICATION_FEATURES,
+                data,
+            )
         return results
 
-    def train_regression(self, df: pd.DataFrame) -> ModelResult:
-        """Trains a Linear Regression model to predict the absolute score percentage."""
-        df = self.engineer_features(df)
-        X = df[BASE_FEATURES].fillna(0)
-        y = df["score_percentage"]
-
-        X_train, X_test, y_train, y_test = train_test_split(
-            X, y, test_size=0.25, random_state=self.random_state
-        )
-
-        model = LinearRegression()
-        model.fit(X_train, y_train)
-        preds = model.predict(X_test)
-
+    def train_regression(self, df: pd.DataFrame) -> ModelResult | None:
+        frame = self.forecast_frame(df)
+        if len(frame) < 8:
+            return None
+        split = len(frame) * 3 // 4
+        X = frame[BASE_FEATURES]
+        y = frame["score_percentage"]
+        model = LinearRegression().fit(X.iloc[:split], y.iloc[:split])
+        y_test = y.iloc[split:]
+        preds = model.predict(X.iloc[split:]).clip(0, 100)
+        mse = mean_squared_error(y_test, preds)
         return ModelResult(
-            model=model,
-            predictions=preds,
-            metrics={
+            model,
+            preds,
+            {
                 "mae": mean_absolute_error(y_test, preds),
-                "mse": mean_squared_error(y_test, preds),
-                "rmse": np.sqrt(mean_squared_error(y_test, preds)),
-                "r2": r2_score(y_test, preds),
+                "mse": mse,
+                "rmse": np.sqrt(mse),
+                "r2": r2_score(y_test, preds) if y_test.nunique() > 1 else np.nan,
             },
-            feature_names=BASE_FEATURES,
-            additional_data={
+            BASE_FEATURES,
+            {
                 "intercept": model.intercept_,
                 "coefficients": pd.Series(model.coef_, index=BASE_FEATURES),
                 "y_test": y_test,
@@ -194,6 +202,10 @@ class AssessmentAnalyticsModel:
         cluster_features = ["score_percentage", "time_taken_seconds"]
         X = df[cluster_features].fillna(0)
 
+        unique = len(X.drop_duplicates())
+        if unique < 2 or len(X) < 3:
+            return {}
+        n_clusters = min(n_clusters, unique, len(X) - 1)
         scaler = StandardScaler()
         X_scaled = scaler.fit_transform(X)
 
@@ -214,21 +226,27 @@ class AssessmentAnalyticsModel:
         )
 
         # Assign semantic labels based on score performance
-        segment_labels = ["High Performers", "Average Learners", "Needs Support"]
         cluster_names = {
-            idx: segment_labels[min(rank, 2)]
-            for rank, idx in enumerate(cluster_summary.index)
+            idx: f"Group {rank + 1}" for rank, idx in enumerate(cluster_summary.index)
         }
-
         cluster_summary["segment"] = cluster_summary.index.map(cluster_names)
         df["segment"] = df["cluster"].map(cluster_names)
-
+        k_values = list(range(1, min(8, unique) + 1))
+        inertias = [
+            kmeans.inertia_
+            if k == n_clusters
+            else KMeans(n_clusters=k, random_state=self.random_state, n_init=5)
+            .fit(X_scaled)
+            .inertia_
+            for k in k_values
+        ]
         sil_score = silhouette_score(X_scaled, labels) if n_clusters > 1 else 0.0
 
         return {
             "model": kmeans,
             "labels": labels,
             "df_clustered": df,
+            "elbow_data": {"k_range": k_values, "inertias": inertias},
             "cluster_summary": cluster_summary,
             "metrics": {
                 "silhouette_score": sil_score,
