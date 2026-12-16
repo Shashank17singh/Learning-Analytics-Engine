@@ -511,24 +511,25 @@ if st.session_state.user_role != "admin":
                 else ""
             )
 
-            deadline = (
-                st.session_state.assessment_start_time + time_limit * 60
-                if time_limit
-                else None
-            )
-            if deadline is not None and "pending_submission" not in st.session_state:
+            def time_remaining():
+                # The clock and answer fragments can rerun independently.
+                started = st.session_state.assessment_start_time
+                return started + time_limit * 60 - time.time()
+
+            if time_limit and "pending_submission" not in st.session_state:
 
                 @st.fragment(run_every="2s")
                 def show_time_left():
                     if not st.session_state.get("student_assessment_started"):
                         return
-                    remaining = deadline - time.time()
+                    remaining = time_remaining()
                     show_countdown(remaining)
                     if remaining <= 0 and not st.session_state.get("force_submit"):
                         st.session_state.force_submit = True
                         st.rerun()
 
-                show_time_left()
+                if time_remaining() > 0:
+                    show_time_left()
 
             def clear_radio(qno):
                 st.session_state[f"sq_{qno}"] = None
@@ -645,7 +646,7 @@ if st.session_state.user_role != "admin":
                     st.write("")
 
                 navigation(navigator, len(assessment_set), answered, marked)
-                expired = deadline is not None and time.time() >= deadline
+                expired = bool(time_limit and time_remaining() <= 0)
                 if expired:
                     # A late widget change must not overwrite the last on-time snapshot.
                     user_choices = st.session_state.saved_choices
