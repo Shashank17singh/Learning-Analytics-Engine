@@ -229,3 +229,18 @@ def leaderboard_rows(attempts):
         .drop_duplicates(subset=["student_name"])
         .reset_index(drop=True)
     )
+
+
+def leaderboard_query(selected_domain, selected_subject, selected_difficulty):
+    query = "SELECT student_name, score, COALESCE(max_marks, total_questions) AS max_marks, score_percentage, domain, subject, difficulty FROM attempts WHERE 1=1"
+    params = []
+    if selected_domain != "All":
+        query += " AND domain = %s"
+        params.append(selected_domain)
+    if selected_subject != "All":
+        query += " AND subject = %s"
+        params.append(selected_subject)
+    if selected_difficulty != "All":
+        query += " AND difficulty = %s"
+        params.append(selected_difficulty)
+    return query, params
