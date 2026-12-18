@@ -122,14 +122,12 @@ def generate_gemini_questions(
     """Generate assessment questions using the configured AI provider."""
     provider, api_key = _configured_provider_key()
 
-    if provider == "System Default":
-        if not api_key:
-            st.error("GEMINI_API_KEY is not set. Add it to .streamlit/secrets.toml.")
-            return []
-    elif provider in ["Google Gemini", "OpenAI", "Groq", "Anthropic"]:
-        if not api_key:
-            st.error(f"Please enter your {provider} API Key in the sidebar.")
-            return []
+    if not api_key and provider == "System Default":
+        st.error("GEMINI_API_KEY is not set. Add it to .streamlit/secrets.toml.")
+        return []
+    if not api_key and provider in ["Google Gemini", "OpenAI", "Groq", "Anthropic"]:
+        st.error(f"Please enter your {provider} API Key in the sidebar.")
+        return []
 
     context_prompt = (
         f"Use the following study material context to create the questions if relevant:\n{context}"
