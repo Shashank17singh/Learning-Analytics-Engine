@@ -18,6 +18,7 @@ from db_utils import (
     is_login_locked,
     record_login_failure,
 )
+from guest_demo import render_guest_demo
 
 st.set_page_config(
     page_title="Assessment & Analytics Portal",
@@ -28,11 +29,17 @@ st.set_page_config(
 
 theme_utils.inject_custom_theme()
 
-
-initialize_database()
-
+if st.query_params.get("demo") == "1":
+    render_guest_demo()
+    st.stop()
 
 auth_utils.sync_session_state()
+
+if not st.session_state.authenticated and st.button("Try the guest demo"):
+    st.query_params["demo"] = "1"
+    st.rerun()
+
+initialize_database()
 
 
 if not st.session_state.authenticated:
