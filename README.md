@@ -4,6 +4,8 @@ A student assessment platform that generates exams with AI, tracks behavior tele
 
 > **Live Deployments:**
 > * **Interactive Streamlit App:** [learning-analytics-engine.streamlit.app](https://learning-analytics-engine.streamlit.app/)
+>
+> [Try the Learning Analytics guest demo](https://learning-analytics-engine.streamlit.app/?demo=1). Explore sample cohort results and answer a practice question without signing in.
 
 ---
 
