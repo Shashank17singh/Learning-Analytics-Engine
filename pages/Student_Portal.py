@@ -934,7 +934,9 @@ if st.session_state.user_role != "admin":
 
             with row1_col2:
                 show_completion_plot(
-                    df_my, {True: "#2ca02c", False: "#d62728"}, show_trend=len(df_my) > 1
+                    df_my,
+                    {True: "#2ca02c", False: "#d62728"},
+                    show_trend=len(df_my) > 1,
                 )
 
             row2_col1, row2_col2 = st.columns(2)

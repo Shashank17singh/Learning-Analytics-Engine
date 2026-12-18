@@ -18,9 +18,7 @@ def setup_portal():
     theme_utils.inject_custom_theme()
     theme_utils.configure_matplotlib_dark()
 
-
     initialize_database()
-
 
     auth_utils.sync_session_state()
 
@@ -29,7 +27,6 @@ def setup_portal():
         if st.button("Logout", key="logout_btn", use_container_width=True):
             auth_utils.logout_user()
             st.switch_page("app.py")
-
 
 
 def show_completion_plot(attempts, palette, *, show_trend):
