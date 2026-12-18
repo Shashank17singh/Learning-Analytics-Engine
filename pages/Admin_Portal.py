@@ -11,33 +11,11 @@ import streamlit as st
 
 import analytics
 import ml_models
-import theme_utils
-from db_utils import database, initialize_database
+from db_utils import database
 from exam_ui import format_time_str
+from portal_ui import setup_portal, show_competency_breakdown, show_completion_plot
 
-st.set_page_config(
-    page_title="Assessment & Analytics Portal",
-    page_icon="",
-    layout="wide",
-    initial_sidebar_state="collapsed",
-)
-
-theme_utils.inject_custom_theme()
-theme_utils.configure_matplotlib_dark()
-
-
-initialize_database()
-
-
-import auth_utils
-
-auth_utils.sync_session_state()
-
-col1, col2 = st.columns([8, 1])
-with col2:
-    if st.button("Logout", key="logout_btn", use_container_width=True):
-        auth_utils.logout_user()
-        st.switch_page("app.py")
+setup_portal()
 
 
 if not st.session_state.authenticated or st.session_state.user_role != "admin":
@@ -142,49 +120,13 @@ with admin_tabs[0]:
             plt.close(fig1)
 
         with row1_col2:
-            fig2, ax2 = plt.subplots(figsize=(7, 4.5))
-            sns.scatterplot(
-                data=df_cohort,
-                x="time_taken_seconds",
-                y="score_percentage",
-                hue="passed",
-                palette={1: "#2ca02c", 0: "#d62728"},
-                s=60,
-                alpha=0.85,
-                ax=ax2,
+            show_completion_plot(
+                df_cohort, {1: "#2ca02c", 0: "#d62728"}, show_trend=True
             )
-            sns.regplot(
-                data=df_cohort,
-                x="time_taken_seconds",
-                y="score_percentage",
-                scatter=False,
-                color="black",
-                line_kws={"linestyle": "--", "linewidth": 1.5},
-                ax=ax2,
-            )
-            ax2.set_title(
-                "Completion Duration vs. Score Performance", fontweight="bold"
-            )
-            ax2.set_xlabel("Time Taken (Seconds)")
-            ax2.set_ylabel("Score %")
-            st.pyplot(fig2)
-            plt.close(fig2)
 
         row2_col1, row2_col2 = st.columns(2)
         with row2_col1:
-            fig4, ax4 = plt.subplots(figsize=(7, 4.5))
-            t_counts = df_cohort["Performance Tier"].value_counts()
-            ax4.pie(
-                t_counts,
-                labels=t_counts.index,
-                autopct="%1.1f%%",
-                startangle=140,
-                colors=["#99ff99", "#66b3ff", "#ff9999"],
-                wedgeprops={"width": 0.4, "edgecolor": "white"},
-            )
-            ax4.set_title(f"{chart_prefix} Competency Breakdown", fontweight="bold")
-            st.pyplot(fig4)
-            plt.close(fig4)
+            show_competency_breakdown(df_cohort, f"{chart_prefix} Competency Breakdown")
 
         st.markdown(f"#### Complete {chart_prefix} Attempt Records")
         df_cohort_display = df_cohort.copy()
@@ -617,17 +559,9 @@ with admin_tabs[3]:
             "Filter by Difficulty", difficulties, key="admin_lb_diff"
         )
 
-    query = "SELECT student_name, score, COALESCE(max_marks, total_questions) AS max_marks, score_percentage, domain, subject, difficulty FROM attempts WHERE 1=1"
-    params = []
-    if selected_domain != "All":
-        query += " AND domain = %s"
-        params.append(selected_domain)
-    if selected_subject != "All":
-        query += " AND subject = %s"
-        params.append(selected_subject)
-    if selected_difficulty != "All":
-        query += " AND difficulty = %s"
-        params.append(selected_difficulty)
+    query, params = analytics.leaderboard_query(
+        selected_domain, selected_subject, selected_difficulty
+    )
 
     with database() as conn:
         df_all = pd.read_sql_query(query, conn, params=params)
