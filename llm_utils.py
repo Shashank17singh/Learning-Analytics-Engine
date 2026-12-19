@@ -99,6 +99,17 @@ def _ask_provider(provider: str, api_key: str, prompt: str, temperature: float) 
     raise ValueError(f"Unknown AI provider: {provider}")
 
 
+def _configured_provider_key() -> tuple[str, str | None]:
+    provider = st.session_state.get("custom_ai_provider", "System Default")
+    if provider != "System Default":
+        return provider, st.session_state.get("custom_api_key", "")
+    fallback_key = os.getenv("GEMINI_API_KEY")
+    try:
+        return provider, st.secrets.get("GEMINI_API_KEY", fallback_key)
+    except Exception:  # noqa: BLE001
+        return provider, fallback_key
+
+
 def generate_gemini_questions(
     topic: str,
     count: int = 5,
@@ -109,22 +120,14 @@ def generate_gemini_questions(
     avoid: list[str] | None = None,
 ) -> list:
     """Generate assessment questions using the configured AI provider."""
-    provider = st.session_state.get("custom_ai_provider", "System Default")
-    custom_key = st.session_state.get("custom_api_key", "")
+    provider, api_key = _configured_provider_key()
 
-    if provider == "System Default":
-        try:
-            api_key = st.secrets.get("GEMINI_API_KEY", os.getenv("GEMINI_API_KEY"))
-        except Exception:  # noqa: BLE001
-            api_key = os.getenv("GEMINI_API_KEY")
-        if not api_key:
-            st.error("GEMINI_API_KEY is not set. Add it to .streamlit/secrets.toml.")
-            return []
-    elif provider in ["Google Gemini", "OpenAI", "Groq", "Anthropic"]:
-        if not custom_key:
-            st.error(f"Please enter your {provider} API Key in the sidebar.")
-            return []
-        api_key = custom_key
+    if not api_key and provider == "System Default":
+        st.error("GEMINI_API_KEY is not set. Add it to .streamlit/secrets.toml.")
+        return []
+    if not api_key and provider in ["Google Gemini", "OpenAI", "Groq", "Anthropic"]:
+        st.error(f"Please enter your {provider} API Key in the sidebar.")
+        return []
 
     context_prompt = (
         f"Use the following study material context to create the questions if relevant:\n{context}"
@@ -132,31 +135,29 @@ def generate_gemini_questions(
         else ""
     )
 
+    numerical_format = """        2) "numerical": Questions where the answer is a numerical value (integer or decimal).
+           Do NOT provide options. Leave 'options' as an empty object {}.
+           The 'correct' field MUST be the exact numerical string (e.g. "4.5" or "12").
+"""
     format_instructions = ""
     multi_and_numerical_exams = []
     mcq_and_numerical_exams = ["GATE", "CAT"]
 
     if exam_format in multi_and_numerical_exams:
-        format_instructions = """
+        format_instructions = f"""
         This is a highly rigorous exam. You MUST generate a mix of these two question types:
         1) "multi_mcq": Multiple Choice Questions where MORE THAN ONE option can be correct. 
            The 'correct' field MUST be a comma-separated string of the correct keys (e.g. "a,c" or "a,b,d").
            Provide exactly 4 options (a, b, c, d).
-        2) "numerical": Questions where the answer is a numerical value (integer or decimal).
-           Do NOT provide options. Leave 'options' as an empty object {}.
-           The 'correct' field MUST be the exact numerical string (e.g. "4.5" or "12").
-        
+{numerical_format}{" " * 8}
         Randomly mix these two types. Do NOT generate standard single-choice MCQs.
         """
     elif exam_format in mcq_and_numerical_exams:
-        format_instructions = """
+        format_instructions = f"""
         You MUST generate a mix of these two question types:
         1) "single_mcq": Standard Multiple Choice Questions with exactly ONE correct option.
            Provide exactly 4 options (a, b, c, d). The 'correct' field must be a single letter.
-        2) "numerical": Questions where the answer is a numerical value (integer or decimal).
-           Do NOT provide options. Leave 'options' as an empty object {}.
-           The 'correct' field MUST be the exact numerical string (e.g. "4.5" or "12").
-        """
+{numerical_format}        """
     else:
         format_instructions = """
         You MUST generate ONLY "single_mcq" type questions.
@@ -297,13 +298,7 @@ def grade_written_answer(
     question: str, answer: str, reference: str, kind: str, language: str = ""
 ) -> dict | None:
     """Grade a written answer against the round's rubric. Returns None if that fails."""
-    provider = st.session_state.get("custom_ai_provider", "System Default")
-    api_key = st.session_state.get("custom_api_key", "")
-    if provider == "System Default":
-        try:
-            api_key = st.secrets.get("GEMINI_API_KEY", os.getenv("GEMINI_API_KEY"))
-        except Exception:  # noqa: BLE001
-            api_key = os.getenv("GEMINI_API_KEY")
+    provider, api_key = _configured_provider_key()
     if not api_key:
         return None
 
