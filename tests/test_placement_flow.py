@@ -310,11 +310,27 @@ def fake_company_questions(topic, count, difficulty, **kwargs):
     ]
 
 
-def test_company_topic_flow_and_once_only_timeout(portal, monkeypatch):
+@pytest.fixture
+def company_topic_portal(portal, monkeypatch):
     open_portal, inserts = portal
     monkeypatch.setattr(llm_utils, "generate_gemini_questions", fake_company_questions)
     at = select_round(open_portal(), placement.PLACEMENT_DOMAIN, cp.MOCK)
     at.selectbox(key="practice_mode").select(cp.TOPIC).run()
+    return at, inserts
+
+
+@pytest.fixture
+def tcs_shortcut_portal(portal, monkeypatch):
+    open_portal, inserts = portal
+    monkeypatch.setattr(llm_utils, "generate_gemini_questions", fake_company_questions)
+    at = open_portal()
+    at.radio[0].set_value("Company placement practice").run()
+    at.selectbox(key="practice_company").select("TCS NQT").run()
+    return at, inserts
+
+
+def test_company_topic_flow_and_once_only_timeout(company_topic_portal):
+    at, inserts = company_topic_portal
     at.selectbox(key="practice_section").select(cp.ENGLISH).run()
     at.selectbox(key=f"practice_topic_{cp.ENGLISH}").select("Vocabulary").run()
     start(at)
@@ -334,12 +350,8 @@ def test_company_topic_flow_and_once_only_timeout(portal, monkeypatch):
     assert "options" not in inserts[0][-1]
 
 
-def test_company_shortcut_multiple_sections_and_retry(portal, monkeypatch):
-    open_portal, inserts = portal
-    monkeypatch.setattr(llm_utils, "generate_gemini_questions", fake_company_questions)
-    at = open_portal()
-    at.radio[0].set_value("Company placement practice").run()
-    at.selectbox(key="practice_company").select("TCS NQT").run()
+def test_company_shortcut_multiple_sections_and_retry(tcs_shortcut_portal, monkeypatch):
+    at, inserts = tcs_shortcut_portal
     at.selectbox(key="practice_mode").select(cp.APTITUDE).run()
     start(at)
     for index, name in enumerate([cp.MATH, cp.FOUNDATION, cp.LOGIC]):
@@ -371,12 +383,8 @@ def test_company_shortcut_multiple_sections_and_retry(portal, monkeypatch):
     assert "company_run" not in at.session_state
 
 
-def test_company_can_adjust_timing_and_omit_sections(portal, monkeypatch):
-    open_portal, inserts = portal
-    monkeypatch.setattr(llm_utils, "generate_gemini_questions", fake_company_questions)
-    at = open_portal()
-    at.radio[0].set_value("Company placement practice").run()
-    at.selectbox(key="practice_company").select("TCS NQT").run()
+def test_company_can_adjust_timing_and_omit_sections(tcs_shortcut_portal):
+    at, inserts = tcs_shortcut_portal
     for control, value in zip(at.number_input, [2, 3, 0, 25, 0, 25]):
         control.set_value(value)
     at.selectbox(key="practice_penalty").select(0.25).run()
@@ -520,11 +528,8 @@ def test_expired_competitive_exam_freezes_previous_answer_and_saves_once(
     assert len(inserts) == 1 and inserts[0][3:5] == (pytest.approx(100 / 65), 180 * 60)
 
 
-def test_company_review_target_and_flagged_export(portal, monkeypatch):
-    open_portal, inserts = portal
-    monkeypatch.setattr(llm_utils, "generate_gemini_questions", fake_company_questions)
-    at = select_round(open_portal(), placement.PLACEMENT_DOMAIN, cp.MOCK)
-    at.selectbox(key="practice_mode").select(cp.TOPIC).run()
+def test_company_review_target_and_flagged_export(company_topic_portal):
+    at, inserts = company_topic_portal
     at.selectbox(key="practice_target").select(65).run()
     start(at)
     at.radio[0].set_value("a) 4")
