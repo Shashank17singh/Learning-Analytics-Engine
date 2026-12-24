@@ -9,6 +9,12 @@ A student assessment platform that generates exams with AI, tracks behavior tele
 
 ---
 
+## Verified scope and validation
+
+- **Functional / data scope:** The [company practice catalogue](company_practice.py) defines **13 company profiles** and 6 company-practice modes; [daily practice](daily_practice.py) covers 4 aptitude skills with a local question bank. These are authored practice profiles, not actual employer papers.
+- **Automated validation:** 154 pytest tests passed ([GitHub Actions run, 2026-12-24](https://github.com/Shashank17singh/Learning-Analytics-Engine/actions/runs/51567330097), commit `2fcec6c`). No measured statement or branch coverage percentage was verified.
+- **Measurement limits:** Learner records depend on the deployment and user activity. No real student population size, predictive accuracy, or production request-capacity number is claimed.
+
 ## Overview
 
 The **Learning Analytics Engine** combines real-time exam delivery with educational data science and generative AI. Students participate in adaptive, syllabus-grounded quizzes while administrators monitor cohort mastery through descriptive statistics, psychometric telemetry, and machine learning models.
