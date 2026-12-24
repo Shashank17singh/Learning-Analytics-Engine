@@ -210,23 +210,32 @@ def configure(catalog, history):
 
 def _daily_plan(company, role, attempts):
     day = daily.day_number()
-    completed = sum(
-        a["mode"] == daily.MODE and a.get("practice_day") == day for a in attempts
-    )
+    covered, streak, active_days = daily.activity(attempts, day)
     st.markdown("#### Today's aptitude practice")
     st.caption(
         "No AI key required. These general aptitude questions rotate at midnight in India. "
         "The mixed set starts with your lowest recent section score for this role. "
         "Each skill uses up to three graded visits. Untried skills follow."
     )
-    if completed:
-        st.success(
-            f"{completed} daily set(s) completed today for this role. Repeating a skill uses the same questions today."
-        )
-    focus = st.selectbox(
-        "Daily set", ["Mixed · all four skills", *daily.SKILLS], key="daily_focus"
+    left, middle, right = st.columns(3)
+    left.metric("Skills practised today", f"{len(covered)}/{len(daily.SKILLS)}")
+    middle.metric("Day streak", streak)
+    right.metric("Active days in the last 7", f"{active_days}/7")
+    st.caption(
+        "For this company and role, a skill counts after you save at least one answer in a daily set. "
+        "Repeats use the same questions and count once per day. Yesterday's streak stays open until midnight."
     )
-    sections = daily.sections(attempts, focus)
+    choices = ["Mixed · all four skills", *daily.SKILLS]
+    if len(covered) == len(daily.SKILLS):
+        st.success("You've practised all four skills today.")
+    elif covered:
+        choices.insert(0, daily.REMAINING)
+        st.write(
+            "Still to practise · "
+            + ", ".join(s for s in daily.SKILLS if s not in covered)
+        )
+    focus = st.selectbox("Daily set", choices, key="daily_focus")
+    sections = daily.sections(attempts, focus, covered=covered)
     recent = dict(daily.priorities(attempts))
     first = sections[0].name
     if recent[first] is not None:
@@ -237,7 +246,15 @@ def _daily_plan(company, role, attempts):
         key="daily_target",
         format_func=lambda n: f"{n}%" if n else "Off",
     )
-    plan = cp.Plan(company, role, daily.MODE, sections, "Medium", target=target)
+    plan = cp.Plan(
+        company,
+        role,
+        daily.MODE,
+        sections,
+        "Medium",
+        adjusted=focus == daily.REMAINING,
+        target=target,
+    )
     _preview(plan)
     st.caption(
         "Daily sets count toward section progress. Full-mock readiness stays separate."
@@ -294,12 +311,17 @@ def _reset():
     st.rerun()
 
 
+def _remaining(run, section):
+    return run["started"] + section.minutes * 60 - time.time()
+
+
 @st.fragment(run_every="2s")
-def _clock(deadline):
+def _clock():
     run = st.session_state.get("company_run")
     if not run or run["phase"] != "active":
         return
-    remaining = deadline - time.time()
+    section = run["plan"].sections[len(run["rows"])]
+    remaining = _remaining(run, section)
     if remaining <= 0:
         st.rerun()
     show_countdown(remaining)
@@ -333,8 +355,12 @@ def _lock_section(run, section):
 
 
 @st.fragment
-def _questions(run, section, deadline):
+def _questions():
+    run = st.session_state.get("company_run")
+    if not run or run["phase"] != "active":
+        return
     index = len(run["rows"])
+    section = run["plan"].sections[index]
     key = f"practice_{run['token']}_{index}"
     answers = {}
     navigator = st.empty()
@@ -378,7 +404,7 @@ def _questions(run, section, deadline):
             ).strip()
         if answer:
             answers[number] = (answer, language)
-    if time.time() >= deadline:
+    if _remaining(run, section) <= 0:
         _lock_section(run, section)
     run["answers"] = answers
     run["flagged"] = flagged
@@ -522,7 +548,7 @@ def _review(run, score):
                     st.write("Reference", q["correct"])
                 st.write(q.get("explanation", ""))
                 st.divider()
-    if pending:
+    if pending or run.get("save_pending"):
         _discard()
     elif st.button("Take Another Assessment", type="primary"):
         _reset()
@@ -538,14 +564,23 @@ def render_run():
         score = cp.totals(run["rows"])
         complete = not any(row["ungraded"] for row in run["rows"])
         if complete and score["attempted"] and not run.get("saved"):
+            if run.get("save_pending"):
+                st.error(
+                    "Save not confirmed. Your answers and marks are locked. "
+                    "Retry to confirm this result without grading it again."
+                )
+                if not st.button("Retry save", type="primary"):
+                    _review(run, score)
+                    return
             try:
                 with database() as conn:
                     _save(conn, run, score)
             except psycopg2.Error:
-                st.error("Could not save your result. Keep this page open and retry.")
-                if st.button("Retry save"):
-                    st.rerun()
+                run["save_pending"] = True
+                progress.checkpoint(st.session_state)
+                st.rerun()
             else:
+                run.pop("save_pending", None)
                 run["saved"] = True
                 for row, reviews in zip(run["rows"], run["reviews"]):
                     label = " · ".join(
@@ -582,11 +617,10 @@ def render_run():
     if run["started"] is None:
         run["started"] = time.time()
         progress.checkpoint(st.session_state)
-    deadline = run["started"] + section.minutes * 60
-    if time.time() >= deadline:
+    if _remaining(run, section) <= 0:
         _lock_section(run, section)
-    _clock(deadline)
-    _questions(run, section, deadline)
+    _clock()
+    _questions()
 
 
 def analytics(history):

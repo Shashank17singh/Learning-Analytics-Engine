@@ -7,6 +7,7 @@ import company_practice as cp
 
 MODE = "Daily aptitude (no AI)"
 SKILLS = (cp.MATH, cp.ENGLISH, cp.VERBAL, cp.LOGIC)
+REMAINING = "Finish today's remaining skills"
 
 ENGLISH_ITEMS = (
     (
@@ -466,10 +467,33 @@ def priorities(attempts):
     )
 
 
-def sections(attempts, focus=None):
+def activity(attempts, today):
+    """Count each skill once per practice day, even if a learner repeats a set."""
+    visits = {}
+    for attempt in attempts:
+        day = attempt.get("practice_day")
+        if attempt.get("mode") != MODE or type(day) is not int or not 0 <= day <= today:
+            continue
+        for row in attempt["sections"]:
+            skill = row["section"]
+            if skill in SKILLS and not row["ungraded"] and row["attempted"] > 0:
+                visits.setdefault(day, set()).add(skill)
+    # Leave yesterday's streak open until the learner has all of today to practise.
+    end = today if today in visits else today - 1
+    streak = 0
+    while end - streak in visits:
+        streak += 1
+    return visits.get(today, set()), streak, sum(day > today - 7 for day in visits)
+
+
+def sections(attempts, focus=None, *, covered=()):
     if focus in SKILLS:
         return (cp.Section(focus, 6, 8),)
-    return tuple(cp.Section(skill, 3, 4) for skill, _ in priorities(attempts))
+    return tuple(
+        cp.Section(skill, 3, 4)
+        for skill, _ in priorities(attempts)
+        if focus != REMAINING or skill not in covered
+    )
 
 
 def questions(plan, section, day):

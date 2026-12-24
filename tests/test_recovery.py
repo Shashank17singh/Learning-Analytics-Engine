@@ -223,7 +223,10 @@ def test_failed_standard_save_is_frozen_and_retry_is_safe(simulated, failure):
     assert metrics["Accuracy"] == "100.0%" and metrics["Score"] == "10.0%"
 
 
-def test_refresh_restores_company_timer_and_retry_does_not_duplicate(simulated):
+@pytest.mark.parametrize("failure", ["before", "after"])
+def test_refresh_restores_company_timer_and_retry_does_not_duplicate(
+    simulated, failure
+):
     open_page, store = simulated
     at = flow.select_round(open_page(), placement.PLACEMENT_DOMAIN, cp.MOCK)
     at.selectbox(key="practice_mode").select(cp.TOPIC).run()
@@ -234,11 +237,48 @@ def test_refresh_restores_company_timer_and_retry_does_not_duplicate(simulated):
     at = open_page()
     assert at.radio[0].value == "a) 4" and at.checkbox[0].value
     assert at.session_state["company_run"]["started"] == started
-    store.fail = "after"
+    store.fail = failure
     flow.submit(at)
-    assert len(store.attempts) == 1
+    assert len(store.attempts) == int(failure == "after")
+    assert not any(b.label == "Take Another Assessment" for b in at.button)
+    frozen = at.session_state["company_run"]["rows"][0].copy()
+    at = open_page()
+    assert store.commits == 1
+    assert at.session_state["company_run"]["rows"][0] == frozen
     click(at, "Retry save")
+    assert store.commits == 2
     assert len(store.attempts) == len(store.leaderboard) == 1
+    assert at.session_state["company_run"]["saved"]
+    click(at, "Take Another Assessment")
+    assert "company_run" not in at.session_state
+
+
+def test_notebook_can_reach_later_mistakes_even_if_first_five_are_wrong(simulated):
+    open_page, store = simulated
+    at = open_page()
+    state = {}
+    for i in range(8):
+        label = "English" if i == 7 else "Maths"
+        progress.remember(state, label, dict(flow.MCQ, ques=f"Sum {i}?"))
+    at.session_state["mistakes"] = state["mistakes"]
+    at.run()
+    at.selectbox(key="revise_topic").select("Maths").run()
+    click(at, "Retry missed questions")
+    assert len(at.session_state["drill"]["items"]) == 5
+    click(at, "Check answers")
+    click(at, "Next questions")
+    items = at.session_state["drill"]["items"]
+    assert [q["ques"] for _, q in items] == ["Sum 5?", "Sum 6?"]
+    drill_id = at.session_state["drill"]["id"]
+    at.radio(key=f"revision_{drill_id}_1").set_value("a) 4").run()
+    click(at, "Check answers")
+    assert not any(b.label == "Next questions" for b in at.button)
+    book = at.session_state["mistakes"]
+    assert len(book) == 7
+    assert {q["ques"] for q in book.values()} == {
+        f"Sum {i}?" for i in range(8) if i != 5
+    }
+    assert store.commits == 0 and not store.leaderboard
 
 
 def test_notebook_and_explanations_never_resubmit(simulated, monkeypatch):

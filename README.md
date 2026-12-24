@@ -95,6 +95,8 @@ Choose **Daily aptitude (no AI)** for a local question bank covering quantitativ
 
 Each day's selection resets at midnight in India. A run that crosses midnight keeps its original selection. Questions can recur on later days. The app still needs its login and database. This mode uses no AI calls. Its results contribute to section performance and stay separate from full-mock readiness. **Speed and accuracy** compares recent objective accuracy, skips and time per attempted question. Personal targets are practice goals only.
 
+**Daily progress** shows skills practised today, your current streak and active days in the last seven days for the selected company and role. A saved daily set counts once per day, even on repeat attempts. Only skills with at least one graded answer count. Yesterday's streak remains open through today. After covering some skills, choose **Finish today's remaining skills** for three questions in four minutes per remaining skill. The full mixed and focused sets are still available.
+
 ### Preparing a complete test
 
 The app checks question types, four distinct MCQ choices, answer keys, numeric answers, written reference answers and repeated stems before starting a timer. It also checks simple two-operand arithmetic when the answer is numeric. More complex AI-generated answers can still be wrong.
@@ -107,7 +109,7 @@ Jump between questions using the numbered links. A check shows an answered quest
 
 Recovery is temporary. Logout, a server restart, switching workers, six hours without a checkpoint or eviction at the 128-login limit can end recovery. Memory snapshots can contain active questions, submitted text and the company paper excerpt needed to prepare later sections. They exclude API keys. The app writes no new answer files.
 
-**Mistake notebook** collects the latest 100 wrong objective questions during the login. Retry up to five at a time by topic. Correct retries leave the notebook. These drills never enter grades, readiness or rankings. Standard assessments show the original explanation immediately. Select **Explain my mistake** to request extra feedback for an individual question.
+**Mistake notebook** collects the latest 100 wrong objective questions during the login. Retry up to five at a time by topic. After checking answers, use **Next questions** to continue through the selection. Correct retries leave the notebook. Missed questions stay available for another round. These drills never enter grades, readiness or rankings. Standard assessments show the original explanation immediately. Select **Explain my mistake** to request extra feedback for an individual question.
 
 **Score** includes skipped questions, deductions and partial marks. **Accuracy** counts correct objective answers among attempted objective questions. Under **Performance & Analytics**, expand **Topic progress** for a company and role to compare topic drills by score, accuracy, questions attempted, skips and time per question. Mixed mocks have no reliable subtopic labels and stay in section progress. Earlier results without a correct count still contribute to score and timing.
 
