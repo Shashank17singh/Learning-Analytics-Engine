@@ -79,6 +79,15 @@ def show_results(summary):
         st.rerun()
 
 
+def _start_drill(state, book, keys):
+    state.drill = {
+        "items": [(key, book[key]) for key in keys[:5]],
+        "remaining": keys[5:],
+        "id": uuid4().hex,
+    }
+    st.rerun()
+
+
 def notebook():
     state = st.session_state
     st.markdown("### Mistake notebook")
@@ -104,11 +113,13 @@ def notebook():
         keys = [key for key in book if focus == "All topics" or key[0] == focus]
         st.write(f"{len(keys)} questions to revisit")
         if st.button("Retry missed questions", type="primary"):
-            state.drill = {"items": [(k, book[k]) for k in keys[:5]], "id": uuid4().hex}
-            st.rerun()
+            _start_drill(state, book, keys)
         return
 
     drill = state.drill
+    if "results" in drill:
+        correct = sum(drill["results"].values())
+        st.write(f"{correct} of {len(drill['items'])} correct in this set")
     answers = {}
     for i, (key, q) in enumerate(drill["items"], 1):
         st.caption(key[0])
@@ -146,6 +157,12 @@ def notebook():
                 book.pop(key, None)
         progress.checkpoint(state)
         st.rerun()
+    if "results" in drill:
+        remaining = [k for k in drill.get("remaining", []) if k in book]
+        if remaining:
+            st.caption(f"{len(remaining)} more questions in this selection")
+            if st.button("Next questions", type="primary"):
+                _start_drill(state, book, remaining)
     if st.button("Back to notebook"):
         state.pop("drill", None)
         st.rerun()

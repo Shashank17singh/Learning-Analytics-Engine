@@ -106,6 +106,77 @@ def test_recent_scores_order_skills_and_pace_handles_skips():
     assert daily.pace([visit(cp.LOGIC, 0, 0)])[0]["Accuracy %"] is None
 
 
+def test_activity_counts_graded_practice_days_and_keeps_yesterday_open():
+    def visit(day, skill=cp.MATH, *, attempted=1, ungraded=0, mode=daily.MODE):
+        return {
+            "mode": mode,
+            "practice_day": day,
+            "sections": [
+                {"section": skill, "attempted": attempted, "ungraded": ungraded}
+            ],
+        }
+
+    attempts = [
+        visit(3),
+        visit(4),
+        visit(8),
+        visit(9),
+        visit(9),
+        visit(10, attempted=0),
+        visit(10, ungraded=1),
+        visit(10, mode=cp.TOPIC),
+        visit(10, cp.CODE),
+        visit(11),
+        visit(None),
+        visit("10"),
+        visit(True),
+    ]
+    assert daily.activity(attempts, 10) == (set(), 2, 3)
+    attempts.extend([visit(10), visit(10), visit(10, cp.ENGLISH)])
+    assert daily.activity(attempts, 10) == ({cp.MATH, cp.ENGLISH}, 3, 4)
+    assert daily.activity(attempts, 13) == (set(), 0, 4)
+    assert daily.activity([], 10) == (set(), 0, 0)
+
+
+def test_finish_only_unpractised_skills_preserves_rotation_and_time():
+    covered = {cp.MATH, cp.VERBAL}
+    sections = daily.sections([], daily.REMAINING, covered=covered)
+    assert sections == (cp.Section(cp.ENGLISH, 3, 4), cp.Section(cp.LOGIC, 3, 4))
+    assert daily.sections([], covered=covered) == daily.sections([])
+    assert daily.sections([], cp.MATH, covered=covered) == (cp.Section(cp.MATH, 6, 8),)
+
+
+def test_remaining_skills_are_specific_to_company_and_role(simulated, monkeypatch):
+    open_page, _ = simulated
+    role = next(iter(cp.PROFILES["HCLTech"]))
+    row = {
+        "section": cp.ENGLISH,
+        "attempted": 1,
+        "count": 6,
+        "marks": 0,
+        "correct": 0,
+        "ungraded": 0,
+        "seconds": 60,
+    }
+    result = {"mode": daily.MODE, "practice_day": 42, "sections": [row]}
+    monkeypatch.setattr(daily, "day_number", lambda: 42)
+    monkeypatch.setattr(cp, "history", lambda *args: {("HCLTech", role): [result]})
+    at = open_page()
+    at.radio[0].set_value("Company placement practice").run()
+    at.selectbox(key="practice_mode").select(daily.MODE).run()
+    assert not at.exception
+    assert at.selectbox(key="daily_focus").value == daily.REMAINING
+    assert {m.label: m.value for m in at.metric}["Skills practised today"] == "1/4"
+    at.selectbox(key="practice_company").select("Infosys").run()
+    assert daily.REMAINING not in at.selectbox(key="daily_focus").options
+    at.selectbox(key="practice_company").select("HCLTech").run()
+    at.selectbox(key="daily_focus").select(daily.REMAINING).run()
+    flow.start(at)
+    plan = at.session_state["company_run"]["plan"]
+    assert {s.name for s in plan.sections} == set(daily.SKILLS) - {cp.ENGLISH}
+    assert sum(s.minutes for s in plan.sections) == 12
+
+
 @pytest.mark.parametrize("mixed", [True, False])
 def test_daily_session_without_ai(simulated, monkeypatch, mixed):
     open_page, store = simulated

@@ -528,6 +528,21 @@ def test_expired_competitive_exam_freezes_previous_answer_and_saves_once(
     assert len(inserts) == 1 and inserts[0][3:5] == (pytest.approx(100 / 65), 180 * 60)
 
 
+def test_company_expiration_freezes_answers_and_flags_on_widget_rerun(
+    company_topic_portal,
+):
+    at, inserts = company_topic_portal
+    start(at)
+    at.radio[0].set_value("a) 4").run()
+    run = at.session_state["company_run"]
+    run["started"] = time.time() - 999
+    at.checkbox[0].check()
+    at.radio[0].set_value("b) 5").run()
+    assert not at.exception
+    assert len(inserts) == 1
+    assert inserts[0][1:6] == (1, 5, 20.0, 480, 0)
+
+
 def test_company_review_target_and_flagged_export(company_topic_portal):
     at, inserts = company_topic_portal
     at.selectbox(key="practice_target").select(65).run()
