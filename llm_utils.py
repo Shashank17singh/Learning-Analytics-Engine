@@ -30,8 +30,8 @@ def _ask_provider(provider: str, api_key: str, prompt: str, temperature: float) 
     """Send a prompt that expects JSON to the chosen provider and return its reply."""
     if provider in ["System Default", "Google Gemini"]:
         models_to_try = [
-            "gemini-3.8-flash",
-            "gemini-3.6-flash",
+            "gemini-3.1-flash-lite",
+            "gemini-4-hydrogen",
             "gemini-flash-latest",
         ]
         client = genai.Client(api_key=api_key)
