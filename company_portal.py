@@ -643,10 +643,10 @@ def analytics(history):
             if full
             else "No qualifying mock"
         )
-        change = f"{full[-1] - full[-2]:+.1f} pp" if len(full) > 1 else "—"
+        change = f"{full[-1] - full[-2]:+.1f} pp" if len(full) > 1 else "-"
         scores = cp.section_scores(attempts)
         weakest = (
-            f"{next(iter(scores))} ({min(scores.values()):.1f}%)" if scores else "—"
+            f"{next(iter(scores))} ({min(scores.values()):.1f}%)" if scores else "-"
         )
         rows.append(
             f"{company} | {role} | {len(attempts)} | {readiness} | {change} | {weakest}"

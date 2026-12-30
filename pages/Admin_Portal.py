@@ -351,7 +351,7 @@ with admin_tabs[1]:
                 st.metric(
                     "Silhouette Score",
                     f"{clust['metrics']['silhouette_score']:.4f}",
-                    help="Ranges from -1 to 1. Higher is better — indicates well-separated clusters.",
+                    help="Ranges from -1 to 1. Higher is better - indicates well-separated clusters.",
                 )
 
                 st.markdown("**Cluster Summary**")

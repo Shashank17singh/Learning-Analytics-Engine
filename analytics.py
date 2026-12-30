@@ -179,7 +179,7 @@ def get_daily_trends(conn):
 
 
 def get_review_vs_passrate(conn):
-    """Review usage vs pass rate — demonstrates GROUP BY correlation analysis in SQL."""
+    """Review usage vs pass rate - demonstrates GROUP BY correlation analysis in SQL."""
     query = """
     SELECT
         reviews_used,

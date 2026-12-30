@@ -466,7 +466,7 @@ def study_notes(run):
             if q["type"] == "single_mcq":
                 lines.extend(f"{key}) {q['options'][key]}" for key in "abcd")
             lines.extend(
-                [f"Reference answer — {solution}", str(q.get("explanation", "")), ""]
+                [f"Reference answer - {solution}", str(q.get("explanation", "")), ""]
             )
     return "\n".join(lines) if len(lines) > 3 else ""
 

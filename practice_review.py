@@ -21,7 +21,7 @@ def show_results(summary):
     count = summary["objective_attempted"]
     middle.metric(
         "Accuracy",
-        f"{100 * summary['correct'] / count:.1f}%" if count else "—",
+        f"{100 * summary['correct'] / count:.1f}%" if count else "-",
         help="Correct objective answers divided by attempted objective questions. Skips, penalties and written marks are excluded.",
     )
     right.metric("Duration", summary["duration"])

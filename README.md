@@ -1,6 +1,19 @@
-# Learning Analytics Engine
+<div align="center">
 
-A student assessment platform that generates exams with AI, tracks behavior telemetry, and runs statistical analysis and predictive modeling.
+# Learning Analytics Engine - AI Exam & Telemetry Platform
+
+**A student assessment platform that generates exams with AI, tracks behavior telemetry, and runs statistical analysis and predictive modeling**
+
+![Python](https://img.shields.io/badge/Python-Analytics-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-PostgreSQL-3ECF8E?style=for-the-badge&logo=supabase&logoColor=white)
+![Multi-LLM](https://img.shields.io/badge/Multi--LLM-Gemini%20%2F%20Groq-8E75B2?style=for-the-badge&logo=googlegemini&logoColor=white)
+![Streamlit](https://img.shields.io/badge/Streamlit-Web%20App-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)
+
+</div>
+
+---
+
+![Learning Analytics Engine System Architecture](Learning-Analytics-Engine.jpg)
 
 > **Live Deployments:**
 > * **Interactive Streamlit App:** [learning-analytics-engine.streamlit.app](https://learning-analytics-engine.streamlit.app/)
